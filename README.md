@@ -1,7 +1,7 @@
 # Oracle Cloud (OCI) DevOps Infrastructure
 
+[![DevSecOps Security Scan & Audit](https://github.com/ongunakaycom/oracle-infra/actions/workflows/security.yml/badge.svg)](https://github.com/ongunakaycom/oracle-infra/actions/workflows/security.yml)
 [![Enterprise DevOps CI/CD Pipeline](https://github.com/ongunakaycom/oracle-infra/actions/workflows/deploy.yml/badge.svg)](https://github.com/ongunakaycom/oracle-infra/actions/workflows/deploy.yml)
-[![DevSecOps Security Scan](https://github.com/ongunakaycom/oracle-infra/actions/workflows/security.yml/badge.svg)](https://github.com/ongunakaycom/oracle-infra/actions/workflows/security.yml)
 [![IaC Security: Trivy + KICS + OPA](https://img.shields.io/badge/IaC-Trivy%20%2B%20KICS%20%2B%20OPA-brightgreen)](.github/workflows/security.yml)
 [![Supply chain: SBOM + Cosign](https://img.shields.io/badge/Supply%20chain-CycloneDX%20%2B%20Cosign-blueviolet)](.github/workflows/deploy.yml)
 [![Terraform Version](https://img.shields.io/badge/Terraform-%3E%3D1.10.0-623CE4?logo=terraform&logoColor=white)](https://www.terraform.io)
@@ -110,9 +110,9 @@ Public SSH is intentionally not exposed.
 ### Bastion (`bastion.tf`)
 
 A `STANDARD` OCI Bastion is attached to the target subnet. Which client networks may
-connect is controlled by `bastion_allowed_cidrs`. The default is the operator's current
-egress IP (`89.168.99.211/32`); update it whenever that IP changes, and never widen it to
-`0.0.0.0/0` in production.
+connect is controlled by `bastion_allowed_cidrs`. No operator IP is committed as a
+default; set it locally, for example `["<OPERATOR_EGRESS_IP>/32"]`, and update it whenever
+your egress IP changes. Never widen it to `0.0.0.0/0` in production.
 
 ### Remote state
 
@@ -213,7 +213,7 @@ ever health-checked and TLS-scanned read-only.
 | `subnet_id` | yes | Subnet the instance and bastion attach to |
 | `vcn_id` | yes | VCN owning the NSG |
 | `ssh_public_key` | no | Public key injected into instance metadata |
-| `bastion_allowed_cidrs` | no | CIDRs allowed to use the bastion |
+| `bastion_allowed_cidrs` | no | CIDRs allowed to use the bastion; no committed default, set to your operator egress CIDR |
 | `budget_alert_emails` | no | Recipients for budget alerts; empty list disables the budget |
 | `budget_amount_usd` | no | Monthly budget ceiling in USD (default `1`) |
 
@@ -372,7 +372,7 @@ before touching `/opt/secops` or `/usr/share/nginx/html`.
 | `SECOPS_ADMIN_USER` | Repository secret | Operator username loaded into `/etc/secops/secops.env` |
 | `SECOPS_ADMIN_PASS` | Repository secret | Operator password loaded into `/etc/secops/secops.env` |
 | `SECOPS_JWT_SECRET` | Repository secret | HMAC key used to sign and verify HS256 tokens |
-| `REMOTE_HOST` | Repository variable | Deploy target address (`89.168.99.211`) |
+| `REMOTE_HOST` | Repository variable | Deploy target address (`<OCI_INSTANCE_IP>` or `oracle-infra.duckdns.org`) |
 
 The deploy host is read from the `REMOTE_HOST` repository variable, so an IP change only
 requires updating the variable — no code change. The job fails fast with an explicit error
@@ -425,18 +425,11 @@ findings, live-tenant runbook and verification commands.
 
 ## Known gaps / next steps
 
-- [x] ~~The deploy host is hardcoded in the workflow~~ — now read from `vars.REMOTE_HOST`.
-- [x] ~~`bastion_allowed_cidrs` defaults to `0.0.0.0/0`; set it to trusted ranges.~~ — restricted to operator egress IP (`89.168.99.211/32`).
-- [x] ~~`frontend/dist` is not ignored by Git; add it to `.gitignore`.~~ — added.
-- [x] ~~`.gitignore` contains a stray `Y` line and ignores all `*.py` files, which also hides the helper scripts.~~ — cleaned.
-- [x] ~~Legacy helpers (`add_key.py`, `extract_key.py`, `fix_and_connect.py`, `update_infra.py`) and the repository-root `index.html` are unused by the pipeline and can be removed.~~ — removed.
-- [x] ~~tfsec / Terrascan / Infracost were part of the planned Layer 3 stack.~~ — replaced by Trivy + KICS + an OPA Always Free gate.
-- [x] ~~Deployments trusted whatever the runner produced.~~ — the server now verifies a Cosign-signed, checksummed bundle before installing.
-- [ ] Node.js 20 is deprecated on GitHub runners (annotation only). Plan the jump to
-      Node 22/24 for `setup-node` and `@cyclonedx/cyclonedx-npm`.
-- [ ] Dependabot opened major-upgrade PRs (`actions/checkout@v7`,
-      `actions/setup-go@v6`); review and merge once the pinned Cosign/KICS
-      versions are re-checked.
+- [ ] GitHub Actions still emit Node.js 20 deprecation annotations. Plan the jump to
+      Node.js 22/24 for `actions/setup-node`, `actions/checkout`,
+      `actions/upload-artifact` and `@cyclonedx/cyclonedx-npm`.
+- [ ] Audit future major Actions upgrades (for example `actions/checkout` and
+      `actions/setup-go`) against the pinned Cosign and KICS steps before merging.
 
 ---
 

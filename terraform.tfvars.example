@@ -9,3 +9,6 @@ compartment_id      = "ocid1.tenancy.oc1..your_tenancy_ocid"
 subnet_id           = "ocid1.subnet.oc1..your_subnet_ocid"
 
 ssh_public_key_path = "~/.ssh/id_rsa_github.pub"
+
+# Restrict OCI Bastion access to your current public egress IP (never 0.0.0.0/0).
+bastion_allowed_cidrs = ["<OPERATOR_EGRESS_IP>/32"]

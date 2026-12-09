@@ -67,5 +67,5 @@ variable "budget_amount_usd" {
 variable "bastion_allowed_cidrs" {
   description = "OCI Bastion servisine bağlanmasına izin verilen CIDR blokları (Kendi IP adresinizle sınırlayın)"
   type        = list(string)
-  default     = ["89.168.99.211/32"] # Güvenlik için kendi IP adresinizle güncelleyin
+  default     = [] # Operatör IP'si commit edilmez; terraform.tfvars içinde ayarlayın
 }
