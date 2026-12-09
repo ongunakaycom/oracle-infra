@@ -133,7 +133,7 @@ Never commit `*.tfstate`, `*.tfvars` or private keys. They are already covered b
 - OCI tenancy with an API key pair (`~/.oci/oci_api_key.pem`)
 - OCI identifiers: tenancy OCID, user OCID, API key fingerprint, compartment OCID,
   availability domain, subnet OCID, VCN OCID
-- Node.js 20+ and npm (for the frontend)
+- Node.js 22+ and npm (for the frontend)
 - Go 1.26.11 (for the backend)
 
 Optional, for reproducing the CI gates locally:
@@ -305,7 +305,7 @@ conftest test --no-color --combine --parser hcl2 --policy policies $(find . -max
 
 **`deploy-static-content`** (push to `main`/`master` only)
 
-1. Checkout, Node.js 20 with npm cache (`frontend/package-lock.json`)
+1. Checkout, Node.js 22 with npm cache (`frontend/package-lock.json`)
 2. `npm ci && npm run build` in `frontend/`
 3. Frontend SBOM: `@cyclonedx/cyclonedx-npm@7.0.1 --omit dev` → `sbom-frontend.json`
 4. Go 1.26.11; `go vet` + `go test -race`, then a hardened build:
@@ -425,9 +425,6 @@ findings, live-tenant runbook and verification commands.
 
 ## Known gaps / next steps
 
-- [ ] GitHub Actions still emit Node.js 20 deprecation annotations. Plan the jump to
-      Node.js 22/24 for `actions/setup-node`, `actions/checkout`,
-      `actions/upload-artifact` and `@cyclonedx/cyclonedx-npm`.
 - [ ] Audit future major Actions upgrades (for example `actions/checkout` and
       `actions/setup-go`) against the pinned Cosign and KICS steps before merging.
 
