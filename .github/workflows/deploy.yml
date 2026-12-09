@@ -45,6 +45,12 @@ jobs:
     needs: terraform-validate-and-security
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
+    # Serialize production deploys. Without this, two pushes can extract/install
+    # into the same remote staging directory at the same time and delete each
+    # other's files mid-deploy.
+    concurrency:
+      group: layer4-production-deploy
+      cancel-in-progress: false
 
     permissions:
       contents: read
@@ -108,13 +114,31 @@ jobs:
 
       - name: Assemble Release Bundle
         run: |
-          rm -rf release
-          mkdir -p release/frontend-dist
+          rm -rf release release-bundle.tar.gz release-bundle.tar.gz.sha256 release-bundle.tar.gz.sigstore.json
+          mkdir -p release/frontend-dist release/bin release/systemd release/caddy
           cp -a frontend/dist/. release/frontend-dist/
-          cp backend/secops-api backend/secops-api.service backend/Caddyfile release/
+          install -m 0755 backend/secops-api release/bin/secops-api
+          install -m 0644 backend/secops-api.service release/systemd/secops-api.service
+          install -m 0644 backend/Caddyfile release/caddy/Caddyfile
+
+          # Fail before signing if any runtime artifact is missing from the package.
+          test -x release/bin/secops-api
+          test -s release/systemd/secops-api.service
+          test -s release/caddy/Caddyfile
+          test -s release/frontend-dist/index.html
+
           tar -czf release-bundle.tar.gz -C release .
           sha256sum release-bundle.tar.gz | tee release-bundle.tar.gz.sha256
           tar -tzf release-bundle.tar.gz
+
+          # Prove the signed bundle can be extracted into the layout the host expects.
+          rm -rf /tmp/release-check
+          mkdir -p /tmp/release-check
+          tar -xzf release-bundle.tar.gz -C /tmp/release-check
+          test -x /tmp/release-check/bin/secops-api
+          test -s /tmp/release-check/systemd/secops-api.service
+          test -s /tmp/release-check/caddy/Caddyfile
+          test -s /tmp/release-check/frontend-dist/index.html
 
       - name: Install Cosign (pinned, same version as the server)
         uses: sigstore/cosign-installer@v3
@@ -159,17 +183,19 @@ jobs:
         env:
           REMOTE_HOST: ${{ vars.REMOTE_HOST }}
           REMOTE_USER: "opc"
+          REMOTE_RELEASE_DIR: "releases/${{ github.run_id }}-${{ github.run_attempt }}"
         run: |
           ssh -i ~/.ssh/deploy_key "$REMOTE_USER@$REMOTE_HOST" \
-            "mkdir -p ~/releases && sudo mkdir -p /usr/share/nginx/html /opt/secops /etc/secops && sudo chown -R $REMOTE_USER:$REMOTE_USER /usr/share/nginx/html"
+            "mkdir -p ~/$REMOTE_RELEASE_DIR && sudo mkdir -p /usr/share/nginx/html /opt/secops /etc/secops && sudo chown -R $REMOTE_USER:$REMOTE_USER /usr/share/nginx/html"
           rsync -avz -e "ssh -i ~/.ssh/deploy_key" \
             release-bundle.tar.gz release-bundle.tar.gz.sha256 release-bundle.tar.gz.sigstore.json \
-            "$REMOTE_USER@$REMOTE_HOST:~/releases/"
+            "$REMOTE_USER@$REMOTE_HOST:~/$REMOTE_RELEASE_DIR/"
 
       - name: Deploy (verify signature, then install and restart)
         env:
           REMOTE_HOST: ${{ vars.REMOTE_HOST }}
           REMOTE_USER: "opc"
+          REMOTE_RELEASE_DIR: "releases/${{ github.run_id }}-${{ github.run_attempt }}"
           SECOPS_ADMIN_USER: ${{ secrets.SECOPS_ADMIN_USER }}
           SECOPS_ADMIN_PASS: ${{ secrets.SECOPS_ADMIN_PASS }}
           SECOPS_JWT_SECRET: ${{ secrets.SECOPS_JWT_SECRET }}
@@ -187,10 +213,11 @@ jobs:
 
           # Sigstore kimliği: bu workflow, bu branch
           ssh -i ~/.ssh/deploy_key "$REMOTE_USER@$REMOTE_HOST" \
-            "CERT_IDENTITY='https://github.com/${GITHUB_REPOSITORY}/.github/workflows/deploy.yml@refs/heads/${GITHUB_REF_NAME}' bash -s" <<'REMOTE'
+            "CERT_IDENTITY='https://github.com/${GITHUB_REPOSITORY}/.github/workflows/deploy.yml@refs/heads/${GITHUB_REF_NAME}' RELEASE_DIR='$REMOTE_RELEASE_DIR' bash -s" <<'REMOTE'
           set -euo pipefail
 
-          cd "$HOME/releases"
+          cd "$HOME/$RELEASE_DIR"
+          STAGING="$PWD/staging"
 
           echo "--- Release bundle checksum ---"
           sha256sum -c release-bundle.tar.gz.sha256
@@ -210,25 +237,30 @@ jobs:
             release-bundle.tar.gz
 
           echo "--- Extracting verified bundle ---"
-          rm -rf staging
-          mkdir -p staging
-          tar -xzf release-bundle.tar.gz -C staging
-          test -x staging/secops-api
+          rm -rf "$STAGING"
+          mkdir -p "$STAGING"
+          tar -xzf release-bundle.tar.gz -C "$STAGING"
+
+          echo "--- Validating bundle contents ---"
+          test -x "$STAGING/bin/secops-api"
+          test -s "$STAGING/systemd/secops-api.service"
+          test -s "$STAGING/caddy/Caddyfile"
+          test -s "$STAGING/frontend-dist/index.html"
 
           # Eski konumdaki SQLite veritabanını koru
           if [ -f /home/opc/secops-api/secops.db ] && [ ! -f /opt/secops/secops.db ]; then
             sudo mv /home/opc/secops-api/secops.db /opt/secops/secops.db
           fi
 
-          sudo install -o opc -g opc -m 0755 staging/secops-api /opt/secops/secops-api
-          sudo install -o root -g root -m 0644 staging/secops-api.service /etc/systemd/system/secops-api.service
+          sudo install -o opc -g opc -m 0755 "$STAGING/bin/secops-api" /opt/secops/secops-api
+          sudo install -o root -g root -m 0644 "$STAGING/systemd/secops-api.service" /etc/systemd/system/secops-api.service
 
           # Doğrulanmış paketteki statik içeriği yayına al
-          sudo rsync -a --delete staging/frontend-dist/ /usr/share/nginx/html/
+          sudo rsync -a --delete "$STAGING/frontend-dist/" /usr/share/nginx/html/
 
           # Caddy: yeni yapılandırmayı doğrula, yedekle ve ancak başarılıysa devreye al
           if command -v caddy >/dev/null 2>&1 && [ -d /etc/caddy ]; then
-            sudo install -o root -g root -m 0644 staging/Caddyfile /etc/caddy/Caddyfile.next
+            sudo install -o root -g root -m 0644 "$STAGING/caddy/Caddyfile" /etc/caddy/Caddyfile.next
             if sudo caddy validate --config /etc/caddy/Caddyfile.next --adapter caddyfile; then
               if [ -f /etc/caddy/Caddyfile ]; then
                 sudo cp -a /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak
@@ -266,5 +298,7 @@ jobs:
             exit 1
           fi
 
-          rm -rf staging
+          rm -rf "$STAGING"
+          cd "$HOME"
+          rm -rf "$RELEASE_DIR"
           REMOTE

@@ -311,12 +311,17 @@ conftest test --no-color --combine --parser hcl2 --policy policies $(find . -max
 4. Go 1.26.11; `go vet` + `go test -race`, then a hardened build:
    `CGO_ENABLED=0 -trimpath -ldflags="-s -w -buildid="`
 5. Backend SBOM: `cyclonedx-gomod@v1.12.0 mod` → `sbom-backend.json`
-6. Assemble `release-bundle.tar.gz` (frontend dist, API binary, systemd unit, Caddyfile)
-   plus its `sha256` checksum
+6. Assemble `release-bundle.tar.gz` with an explicit layout —
+   `frontend-dist/`, `bin/secops-api`, `systemd/secops-api.service`, `caddy/Caddyfile` —
+   plus its `sha256` checksum. The step fails before signing if any required path is
+   missing and re-extracts the archive to prove the host can consume it.
 7. Keyless signing with Cosign v2.4.3 (Sigstore OIDC, `id-token: write`):
    `cosign sign-blob --bundle release-bundle.tar.gz.sigstore.json`
 8. Upload the SBOMs, bundle and signature as the `layer4-release-evidence` artifact
-9. Transfer the bundle, checksum and Sigstore bundle to `~/releases` on the host
+9. Transfer the bundle, checksum and Sigstore bundle to a per-run directory
+   (`~/releases/<run-id>-<attempt>`). Deploys are serialized by the
+   `layer4-production-deploy` concurrency group, so two pushes can never share or
+   delete each other's staging directory.
 10. **On the server, before anything is installed:** `sha256sum -c`, then
     `cosign verify-blob` pinned to this workflow identity
     (`…/deploy.yml@refs/heads/main`) and to the GitHub OIDC issuer. A failed
@@ -325,11 +330,12 @@ conftest test --no-color --combine --parser hcl2 --policy policies $(find . -max
 11. Render `/etc/secops/secops.env` (mode `600`, root-owned) from repository secrets only —
     no credential is ever stored in the repository and the deploy fails fast if a secret is
     missing
-12. Extract the verified bundle, install the binary in `/opt/secops` (outside `/home`, so
-    systemd may execute it under SELinux), publish the frontend and refresh contexts with
-    `restorecon`
-13. Validate the new Caddyfile with `caddy validate`, back up the previous one and reload the
-    edge proxy
+12. Extract the verified bundle, validate the expected paths, install the binary from
+    `bin/secops-api` into `/opt/secops` (outside `/home`, so systemd may execute it under
+    SELinux), install the unit from `systemd/secops-api.service`, publish the frontend and
+    refresh contexts with `restorecon`
+13. Validate the new `caddy/Caddyfile` with `caddy validate`, back up the previous one and
+    reload the edge proxy
 14. `systemctl daemon-reload && systemctl restart secops-api`
 15. Verify the deployment: print `systemctl status` and the last journal lines, then probe
     `http://127.0.0.1:8080/api/health`. **The job fails if the service does not answer**, so
