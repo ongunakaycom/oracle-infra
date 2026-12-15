@@ -124,7 +124,7 @@ jobs:
 
       # Bagimsiz ikinci motor: Trivy'nin kacirdigi konfigurasyonlari yakalar.
       - name: Run KICS IaC Scan (independent cross-check)
-        uses: checkmarx/kics-github-action@v2.2.1
+        uses: checkmarx/kics-github-action@v2.2.3
         with:
           path: '.'
           platform_type: 'Terraform'
