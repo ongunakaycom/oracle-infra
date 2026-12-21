@@ -51,7 +51,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26.11'
+          go-version: '1.26.12'
           cache-dependency-path: '**/go.sum'
 
       - name: Backend Go Vulnerability Check (Layer 2 - govulncheck)
@@ -124,7 +124,7 @@ jobs:
 
       # Bagimsiz ikinci motor: Trivy'nin kacirdigi konfigurasyonlari yakalar.
       - name: Run KICS IaC Scan (independent cross-check)
-        uses: checkmarx/kics-github-action@v2.2.1
+        uses: checkmarx/kics-github-action@v2.2.3
         with:
           path: '.'
           platform_type: 'Terraform'
