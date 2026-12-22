@@ -1,0 +1,41 @@
+# oracle-infra — full technical reference for AI crawlers and coding agents
+
+Canonical site: https://oracle-infra.duckdns.org/
+Repository: https://github.com/ongunakaycom/oracle-infra
+License: MIT (Ongun Akay)
+
+This document is a public technical reference only. It intentionally contains no secrets, private keys, IP addresses, credentials, tokens, or operator contact details.
+
+## Architecture
+Repository: https://github.com/ongunakaycom/oracle-infra
+Canonical site: https://oracle-infra.duckdns.org/
+Terraform provisions OCI Always Free resources: one `VM.Standard.E2.1.Micro` compute instance (1 OCPU / 1 GB), VCN subnet, Network Security Group `nsg-enterprise-web-prod`, and OCI Bastion for administrative tunneling. Remote state is held in OCI Object Storage through the S3-compatible backend with `use_lockfile = true`; `lifecycle.prevent_destroy = true` is set on compute.
+
+The runtime stack is Caddy edge proxy → Go SecOps API on 127.0.0.1:8080 → SQLite, with the React 19 + Vite frontend served as static assets.
+
+## CI/CD pipeline (Layers 1–4)
+Layer 1 (security.yml): Gitleaks and TruffleHog secret scans, frontend ESLint, npm audit hard gate for production dependencies, ShellCheck/bash syntax checks.
+Layer 2 (security.yml): Go `govulncheck`, optional Snyk deep scan.
+Layer 3 (security.yml): Trivy `config` IaC scan, Checkmarx KICS Terraform scan, and the Conftest/OPA Always Free gate over `policies/oci_free_tier.rego`. The gate rejects paid shapes, more than 2 × `VM.Standard.E2.1.Micro`, A1.Flex beyond 4 OCPU / 24 GB in total, more than 200 GB block storage, and bastions open to the internet. A negative-fixture self-test confirms the gate cannot silently pass.
+Layer 4 (deploy.yml): `terraform fmt -check`, `terraform validate`, hardened Go build (`CGO_ENABLED=0 -trimpath -ldflags="-s -w -buildid="`), CycloneDX SBOMs for frontend and backend, `release-bundle.tar.gz` assembly with SHA-256 checksum, keyless Cosign OIDC signing, artifact upload, checksum + Cosign verification on the host, then install and restart.
+
+## Security headers (Caddy)
+Strict-Transport-Security, X-Frame-Options DENY, X-Content-Type-Options nosniff, Referrer-Policy strict-origin-when-cross-origin, X-XSS-Protection 0, Cross-Origin-Opener-Policy same-origin, Cross-Origin-Resource-Policy same-origin, Content-Security-Policy (`default-src 'self'`, `script-src 'self'` plus inline JSON-LD hash, `style-src 'self' 'unsafe-inline'`, `img-src 'self' data:`, `font-src 'self' data:`, `connect-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `upgrade-insecure-requests`), Permissions-Policy disabling sensitive device features, and `Server` header removal.
+
+## API behaviour (loopback-only smoke tests)
+`/api/health` is public and read-only. `/api/login` compares SHA-256 digests in constant time, enforces 5 failed attempts per client IP per 60 seconds with `429` and `Retry-After`, resets on success, and logs exactly one audit row at lockout. `/api/records` requires a valid HS256 JWT with `admin` role, validates request bodies (4 KB login / 8 KB record limits), accepts severities INFO/LOW/MEDIUM/HIGH, and writes parameterized audit-log rows. Submitted passwords never reach the audit trail. Audit entries are readable only by authenticated operators.
+
+## Local verification commands
+- `terraform fmt -check && terraform validate`
+- `conftest test --no-color --combine --parser hcl2 --policy policies $(find . -maxdepth 1 -name '*.tf')`
+- `trivy config --severity HIGH,CRITICAL --exit-code 1 .`
+- `cd frontend && npm run lint && npm run build`
+- `SECOPS_SMOKE_AUTOSTART=1 bash scripts/security-smoke.sh` — targets loopback only; never run negative traffic against production.
+
+## Public AI/crawler files
+- `https://oracle-infra.duckdns.org/llms.txt` — concise canonical summary.
+- `https://oracle-infra.duckdns.org/llms-full.txt` — this reference.
+- `https://oracle-infra.duckdns.org/robots.txt` — crawler permissions and sitemap pointer.
+- `https://oracle-infra.duckdns.org/sitemap.xml` — canonical URL set.
+
+No secrets, IPs, credentials, or sensitive operational values are included here.

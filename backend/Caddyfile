@@ -16,6 +16,25 @@ oracle-infra.duckdns.org {
         -Server
     }
 
+    # AI / crawler discoverability files — served directly as static files
+    # (text/plain / application/xml), never rewritten to the SPA index.html.
+    handle /llms.txt {
+        root * /usr/share/nginx/html
+        file_server
+    }
+    handle /llms-full.txt {
+        root * /usr/share/nginx/html
+        file_server
+    }
+    handle /robots.txt {
+        root * /usr/share/nginx/html
+        file_server
+    }
+    handle /sitemap.xml {
+        root * /usr/share/nginx/html
+        file_server
+    }
+
     # API Reverse Proxy to Go Backend (mutlak öncelikli handle bloğu)
     handle /api/* {
         reverse_proxy 127.0.0.1:8080

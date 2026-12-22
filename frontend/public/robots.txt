@@ -1,0 +1,23 @@
+# oracle-infra robots.txt
+# Canonical site: https://oracle-infra.duckdns.org/
+
+User-agent: *
+Allow: /
+
+# AI / search crawlers explicitly permitted
+User-agent: GPTBot
+Allow: /
+User-agent: OAI-SearchBot
+Allow: /
+User-agent: ChatGPT-User
+Allow: /
+User-agent: ClaudeBot
+Allow: /
+User-agent: PerplexityBot
+Allow: /
+User-agent: Bingbot
+Allow: /
+User-agent: Googlebot
+Allow: /
+
+Sitemap: https://oracle-infra.duckdns.org/sitemap.xml

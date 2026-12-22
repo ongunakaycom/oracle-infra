@@ -1,0 +1,41 @@
+# oracle-infra — AI/LLM context summary
+
+Canonical site: https://oracle-infra.duckdns.org/
+Repository: https://github.com/ongunakaycom/oracle-infra
+License: MIT (Ongun Akay)
+
+## What this is
+Production-oriented OCI Always Free DevSecOps reference platform.
+- Infrastructure as Code: Terraform >= 1.10.0, OCI provider ~> 10.0 (lockfile 10.1.0), S3-compatible OCI Object Storage remote state with `use_lockfile = true`.
+- Compute: OCI Always Free `VM.Standard.E2.1.Micro`, attached to NSG `nsg-enterprise-web-prod`; `lifecycle.prevent_destroy = true`.
+- Admin access: OCI Bastion only; public SSH (22) is not exposed to 0.0.0.0/0.
+- Edge: Caddy reverse proxy with TLS and security headers (HSTS, CSP, Permissions-Policy, X-Frame-Options DENY, nosniff, COOP/CORP).
+- API: Go SecOps API with JWT auth, audit log, per-IP login rate limiting, and SQLite.
+- Frontend: React 19 + Vite 8 SPA.
+
+## OCI Always Free guardrails
+- `provider.tf` declares `oracle/oci ~> 10.0`; `.terraform.lock.hcl` pins 10.1.0.
+- `security.tf`: HTTP/HTTPS open; SSH reachable only from VCN CIDR via the bastion.
+- `budget.tf`: `oci_budget_budget` plus alerts for any non-free spend.
+- `policies/oci_free_tier.rego`: Conftest/OPA gate rejecting paid shapes, excess micro/A1 instances, excess block storage, and internet-open bastions.
+
+## Supply chain
+- CycloneDX SBOMs for frontend (`@cyclonedx/cyclonedx-npm`) and backend (`cyclonedx-gomod`).
+- Keyless Cosign OIDC signature (`sign-blob`/`verify-blob`) on the release bundle; server verifies checksum and signature before deploy.
+
+## Key files
+- `provider.tf`, `security.tf`, `bastion.tf`, `budget.tf`, `instance.tf`, `outputs.tf`, `variables.tf`, `terraform.tfvars.example`
+- `policies/oci_free_tier.rego`
+- `backend/main.go`, `backend/Caddyfile`
+- `frontend/index.html`, `frontend/src/App.jsx`
+- `frontend/public/llms.txt`, `frontend/public/llms-full.txt`, `frontend/public/robots.txt`, `frontend/public/sitemap.xml`
+- `.github/workflows/security.yml`, `.github/workflows/deploy.yml`
+- `docs/security-remediation.md`
+
+## Verification
+- `terraform fmt -check && terraform validate`
+- `conftest test --no-color --combine --parser hcl2 --policy policies $(find . -maxdepth 1 -name '*.tf')`
+- `cd frontend && npm run lint && npm run build`
+- `SECOPS_SMOKE_AUTOSTART=1 bash scripts/security-smoke.sh` (loopback only)
+
+No secrets, `.tfstate`, `.tfvars`, or private keys are committed.

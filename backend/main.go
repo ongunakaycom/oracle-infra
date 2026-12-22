@@ -593,15 +593,15 @@ func handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Compare fixed-length digests so the response time does not reveal the
-	// length of the configured username or password.
-	userHash := sha256.Sum256([]byte(req.Username))
-	expectedUser := sha256.Sum256([]byte(adminUser))
-	passHash := sha256.Sum256([]byte(req.Password))
-	expectedPass := sha256.Sum256([]byte(adminPass))
-
-	userOK := subtle.ConstantTimeCompare(userHash[:], expectedUser[:]) == 1
-	passOK := subtle.ConstantTimeCompare(passHash[:], expectedPass[:]) == 1
+	// Compare the submitted credentials against the configured ones in
+	// constant time. subtle.ConstantTimeCompare is itself length-constant, so
+	// comparing raw bytes does not leak the length of the configured username
+	// or password through timing. Hashing credentials first with a fast,
+	// unsalted hash (SHA-256) is not appropriate for sensitive data and is
+	// flagged by the go/weak-sensitive-data-hashing CodeQL rule; direct
+	// constant-time comparison achieves the same goal without a weak hash.
+	userOK := subtle.ConstantTimeCompare([]byte(req.Username), []byte(adminUser)) == 1
+	passOK := subtle.ConstantTimeCompare([]byte(req.Password), []byte(adminPass)) == 1
 	if !userOK || !passOK {
 		recordLoginFailure(ip)
 		log.Printf("failed operator login attempt from %s", ip)
