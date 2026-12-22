@@ -41,7 +41,7 @@ Terraform provisions and protects the OCI resources; GitHub Actions validates th
 
 | Layer | Technology |
 | --- | --- |
-| Infrastructure | Terraform `>= 1.10.0`, OCI provider `~> 6.0` |
+| Infrastructure | Terraform `>= 1.10.0`, OCI provider `~> 10.0` |
 | Compute | `VM.Standard.E2.1.Micro` (Always Free), public IP |
 | Network | VCN subnet + Network Security Group `nsg-enterprise-web-prod` |
 | Remote state | OCI Object Storage via S3-compatible backend with `use_lockfile = true` |
